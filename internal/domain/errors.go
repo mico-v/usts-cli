@@ -10,19 +10,22 @@ import (
 type ErrorCode string
 
 const (
-	CodeConfiguration      ErrorCode = "CONFIGURATION_ERROR"
-	CodeAuthentication     ErrorCode = "AUTHENTICATION_REQUIRED"
-	CodeSessionExpired     ErrorCode = "SESSION_EXPIRED"
-	CodeInvalidCredentials ErrorCode = "INVALID_CREDENTIALS"
-	CodeCaptchaRequired    ErrorCode = "CAPTCHA_REQUIRED"
-	CodePermissionDenied   ErrorCode = "PERMISSION_DENIED"
-	CodeRateLimited        ErrorCode = "RATE_LIMITED"
-	CodeNetworkUnavailable ErrorCode = "NETWORK_UNAVAILABLE"
-	CodeRequestTimeout     ErrorCode = "REQUEST_TIMEOUT"
-	CodeRemoteServer       ErrorCode = "REMOTE_SERVER_ERROR"
-	CodeProtocolChanged    ErrorCode = "PROTOCOL_CHANGED"
-	CodeFileSystem         ErrorCode = "FILE_SYSTEM_ERROR"
-	CodeUnknown            ErrorCode = "UNKNOWN_ERROR"
+	CodeConfiguration        ErrorCode = "CONFIGURATION_ERROR"
+	CodeAuthentication       ErrorCode = "AUTHENTICATION_REQUIRED"
+	CodeSessionExpired       ErrorCode = "SESSION_EXPIRED"
+	CodeInvalidCredentials   ErrorCode = "INVALID_CREDENTIALS"
+	CodeCaptchaRequired      ErrorCode = "CAPTCHA_REQUIRED"
+	CodePermissionDenied     ErrorCode = "PERMISSION_DENIED"
+	CodeRateLimited          ErrorCode = "RATE_LIMITED"
+	CodeNetworkUnavailable   ErrorCode = "NETWORK_UNAVAILABLE"
+	CodeRequestTimeout       ErrorCode = "REQUEST_TIMEOUT"
+	CodeRemoteServer         ErrorCode = "REMOTE_SERVER_ERROR"
+	CodeProtocolChanged      ErrorCode = "PROTOCOL_CHANGED"
+	CodeFileSystem           ErrorCode = "FILE_SYSTEM_ERROR"
+	CodeSelectionUnavailable ErrorCode = "SELECTION_UNAVAILABLE"
+	CodeEnrollmentRejected   ErrorCode = "ENROLLMENT_REJECTED"
+	CodeEnrollmentUnknown    ErrorCode = "ENROLLMENT_UNKNOWN"
+	CodeUnknown              ErrorCode = "UNKNOWN_ERROR"
 )
 
 // AppError carries a stable code, retryability, and optional protocol hints.
@@ -94,6 +97,8 @@ func ExitCode(err error) int {
 		return 5
 	case CodeFileSystem:
 		return 6
+	case CodeSelectionUnavailable, CodeEnrollmentRejected, CodeEnrollmentUnknown:
+		return 7
 	default:
 		return 1
 	}

@@ -98,5 +98,20 @@
 ## 明确不实现的写接口
 
 缴费的支付/释放订单/生成订单/退费申请、各类申请与评价的提交、个人信息修改、毕业照片确认、
-选课与退课——这些是 `mutation`，涉及金钱或不可逆副作用，不在只读 CLI 的范围内（ADR 规则 5）。
+退课与特殊/批量选课——这些不在 CLI 范围内。2026-12-04 起，普通单教学班选课是唯一新增例外，必须 `enroll --confirm`，遵守 ADR-0009 的持久日志与不重放策略。
 
+
+## Go 自主选课契约（2026-12-04）
+
+以下路径带 `gnmkdm=N253512`；读端点可按 read 策略恢复，提交端点完全不重放。
+
+| 路径 | 副作用 | 验证状态 |
+|---|---|---|
+| GET /xsxk/zzxkyzb_cxZzxkYzbIndex.html | read | 真实返回 iskxk=0，当前不在选课期 |
+| POST /xsxk/zzxkyzb_cxZzxkYzbDisplay.html | read | 真实 HTTP200 片段；开放场景仅模拟夹具 |
+| POST /xsxk/zzxkyzb_cxZzxkYzbPartDisplay.html | read | 公开 JS + 本地契约，未实测开放期 |
+| POST /xsxk/zzxkyzbjk_cxJxbWithKchZzxkYzb.html | read | 公开 JS + 本地契约，注意 jk 路径和 do_jxb_id |
+| POST /xsxk/zzxkyzb_cxCtKcZyZzxkYzb.html | read | 仅 flag=1 放行，其他情况不绕过确认 |
+| POST /xsxk/zzxkyzbjk_xkBcZyZzxkYzb.html | mutation | 公开 JS + 本地契约，**未真实提交** |
+
+详细字段、状态机和验收边界见 [go-enrollment.md](../go-enrollment.md)。

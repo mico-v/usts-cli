@@ -1,5 +1,7 @@
 # USTS CLI 架构
 
+> 2026-12-04：本页的 Node/TypeScript 模块说明保留为历史基线。当前主实现、发布入口及有限授权选课边界以 [Go 架构](go-architecture.md) 和 [ADR-0009](adr/0009-go-primary-and-enrollment.md) 为准。
+
 ## 目标
 
 项目采用模块化单体和端口/适配器风格。CLI 是表现层，正方教务系统是不稳定的外部系统，二者之间必须通过应用契约和防腐层隔离。

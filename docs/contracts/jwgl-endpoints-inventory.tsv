@@ -503,3 +503,6 @@ xyyjgl	/xyyjgl/xyyj_cxXsxyxxLbIndex2.html	read?	xjgl__xsxxgl__ckXsxx.js	未实�
 zftal	/zftal/drdc/export_exportInitDcpz.html	export/read?	common__export.js	未实测
 zftal	/zftal/drdc/export_getSortConfig.html	export/read?	zfxg/comp__export.js	未实测
 zftal	/zftal/drdc/export_saveCustomConfig.html	write?	zfxg/comp__export.js	未实测
+xsxk	/xsxk/zzxkyzb_cxZzxkYzbIndex.html	read	xkgl/xsxk/zzxkYzb.js	2026-12-04 HTTP200 iskxk=0 非选课阶段
+xsxk	/xsxk/zzxkyzb_cxCtKcZyZzxkYzb.html	read	xkgl/xsxk/zzxkYzbChoosedZy.js	2026-12-04 公开脚本+本地契约；未真实开放期验证
+xsxk	/xsxk/zzxkyzbjk_xkBcZyZzxkYzb.html	mutation	xkgl/xsxk/zzxkYzbChoosedZy.js	2026-12-04 公开脚本+本地契约；未真实提交，仅enroll --confirm允许

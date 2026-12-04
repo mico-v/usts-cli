@@ -242,4 +242,5 @@ func init() {
 			InteractiveArgs: interactiveAcademiaPDFArgs,
 		},
 	)
+	registerEnrollmentCommands()
 }

@@ -18,7 +18,17 @@ func TestRegistryContainsAllCommands(t *testing.T) {
 	expected := []string{
 		"login", "logout", "scores", "exams", "courses", "schedule", "clsched", "profile",
 		"gpa", "notifications", "academia", "selected-courses", "freeclass", "warning",
-		"plan", "payment", "minor-schedule", "course", "bysj", "lookup", "schedule-pdf", "academia-pdf",
+		"plan", "payment", "minor-schedule", "course", "bysj", "lookup", "schedule-pdf", "academia-pdf", "selection", "enroll",
+	}
+	if len(Commands()) != len(expected) {
+		t.Fatalf("registered %d commands, want %d", len(Commands()), len(expected))
+	}
+	seen := map[string]bool{}
+	for _, spec := range Commands() {
+		if seen[spec.Name] {
+			t.Fatalf("duplicate command: %s", spec.Name)
+		}
+		seen[spec.Name] = true
 	}
 	for _, name := range expected {
 		if _, ok := FindCommand(name); !ok {

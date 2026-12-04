@@ -27,7 +27,7 @@ let sessionFilePath;
 try {
   ({ sessionFilePath } = await import('../dist/config/paths.js'));
 } catch {
-  console.error('[capture] 需要先构建：请运行 npm run build（本工具复用 dist/config/paths.js 的状态目录逻辑）');
+  console.error('[capture] 需要先构建：请运行 npm run build:legacy（本工具复用 dist/config/paths.js 的状态目录逻辑）');
   process.exit(2);
 }
 

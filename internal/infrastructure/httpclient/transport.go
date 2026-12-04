@@ -44,6 +44,7 @@ type RetryNotice struct {
 }
 
 type TransportOptions struct {
+	Network          NetworkOptions
 	Launch           map[string]string
 	OnRetry          func(RetryNotice)
 	OnCookiesChanged func()
@@ -52,6 +53,8 @@ type TransportOptions struct {
 }
 
 type Transport struct {
+	slots            chan struct{}
+	pacer            *pacer
 	baseURL          string
 	cookieURL        string
 	httpClient       *http.Client
@@ -63,13 +66,20 @@ type Transport struct {
 }
 
 type Request struct {
-	Method  string
-	Target  string
-	Query   url.Values
-	Body    []byte
-	Header  http.Header
-	Effect  Effect
+	Method string
+	Target string
+	Query  url.Values
+	Body   []byte
+	Header http.Header
+	Effect Effect
+	// Timeout bounds a single attempt, including waiting for a concurrency slot.
 	Timeout time.Duration
+	// TotalTimeout optionally bounds all attempts, queueing and backoff together.
+	// A caller's earlier context deadline always takes precedence.
+	TotalTimeout time.Duration
+	// NoRetry disables this layer's retry loop so a scheduler can own it.
+	// net/http may still repair connections for replayable reads.
+	NoRetry bool
 }
 
 type Response struct {
@@ -91,20 +101,19 @@ func NewTransport(baseURL string, options TransportOptions) (*Transport, error) 
 	if random == nil {
 		random = rand.Float64
 	}
+	network, limit, err := newHTTPTransport(options.Network)
+	if err != nil {
+		return nil, err
+	}
 	transport := &Transport{
+		slots:   make(chan struct{}, limit),
+		pacer:   newPacer(options.Network.MinRequestInterval),
 		baseURL: normalized, cookieURL: strings.TrimRight(normalized, "/") + "/",
 		httpClient: &http.Client{
 			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
-			Transport: &http.Transport{
-				Proxy:               http.ProxyFromEnvironment,
-				MaxIdleConns:        2,
-				MaxIdleConnsPerHost: 2,
-				MaxConnsPerHost:     2,
-				IdleConnTimeout:     90 * time.Second,
-				TLSHandshakeTimeout: 10 * time.Second,
-			},
+			Transport: network,
 		},
 		jar:              NewCookieJar(strings.TrimRight(normalized, "/") + "/"),
 		onRetry:          options.OnRetry,
@@ -175,6 +184,11 @@ func (t *Transport) PostForm(ctx context.Context, target string, form url.Values
 }
 
 func (t *Transport) Do(ctx context.Context, request Request) (*Response, error) {
+	if request.TotalTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, request.TotalTimeout)
+		defer cancel()
+	}
 	method := request.Method
 	if method == "" {
 		method = http.MethodGet
@@ -183,7 +197,11 @@ func (t *Transport) Do(ctx context.Context, request Request) (*Response, error) 
 	if effect == "" {
 		effect = EffectMutation
 	}
+	request.Effect = effect
 	policy := retryPolicy(effect)
+	if request.NoRetry {
+		policy.attempts = 1
+	}
 	timeout := request.Timeout
 	if timeout <= 0 {
 		timeout = DefaultRequestTimeout
@@ -211,20 +229,28 @@ func (t *Transport) Do(ctx context.Context, request Request) (*Response, error) 
 	}
 
 	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, requestContextError(err)
+		}
 		response, err := t.requestOnce(ctx, method, target, request, timeout)
 		if err == nil {
 			return response, nil
+		}
+		// Parent cancellation/deadline ends the whole operation, not just an
+		// attempt. Never emit another retry notice or sleep after cancellation.
+		if ctx.Err() != nil {
+			return nil, requestContextError(ctx.Err())
 		}
 		if _, ok := domain.AsAppError(err); ok {
 			return nil, err
 		}
 		kind, reason := classifyFailure(err)
 		if kind == "fatal" {
-			return nil, toTransportError(kind, reason, err)
+			return nil, effectTransportError(effect, kind, reason, err)
 		}
 		retryAllowed := kind == "connection" || policy.retryTimeouts
 		if !retryAllowed || attempt >= policy.attempts {
-			return nil, toTransportError(kind, reason, err)
+			return nil, effectTransportError(effect, kind, reason, err)
 		}
 		delay := retryDelay(kind, attempt, t.random())
 		if t.onRetry != nil {
@@ -234,7 +260,7 @@ func (t *Transport) Do(ctx context.Context, request Request) (*Response, error) 
 			})
 		}
 		if err := t.sleep(ctx, delay); err != nil {
-			return nil, domain.WrapError(domain.CodeRequestTimeout, "请求超时，请稍后重试", err)
+			return nil, requestContextError(err)
 		}
 	}
 }
@@ -280,13 +306,38 @@ func (t *Transport) requestOnce(
 ) (*Response, error) {
 	requestCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if err := requestCtx.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case t.slots <- struct{}{}:
+		defer func() { <-t.slots }()
+	case <-requestCtx.Done():
+		return nil, requestCtx.Err()
+	}
+	// Pace before taking a cookie snapshot: queued requests should use the
+	// newest rotated session, not credentials captured several seconds ago.
+	if err := t.pacer.wait(requestCtx); err != nil {
+		return nil, err
+	}
 	var body io.Reader
 	if request.Body != nil {
 		body = bytes.NewReader(request.Body)
 	}
 	httpRequest, err := http.NewRequestWithContext(requestCtx, method, target, body)
 	if err != nil {
-		return nil, err
+		return nil, domain.WrapError(domain.CodeConfiguration, "请求参数无效", err)
+	}
+	// net/http may transparently rewind a body on a stale pooled connection.
+	// Reads (including read-only POSTs) are replayable; writes must not be
+	// replayed even if someone supplies an Idempotency-Key header.
+	if request.Effect != EffectRead && request.Effect != EffectDownload {
+		httpRequest.GetBody = nil
+		if httpRequest.Body == nil || httpRequest.Body == http.NoBody {
+			// A non-rewindable empty body also protects empty POSTs and GETs
+			// whose remote side effect is not described by their HTTP verb.
+			httpRequest.Body = io.NopCloser(bytes.NewReader(nil))
+		}
 	}
 	httpRequest.Header.Set("User-Agent", userAgent)
 	if cookieHeader := t.jar.Header(target); cookieHeader != "" {
@@ -307,16 +358,15 @@ func (t *Transport) requestOnce(
 	if err != nil {
 		return nil, err
 	}
-	defer response.Body.Close()
 	if t.storeCookies(response) && t.onCookiesChanged != nil {
-		t.onCookiesChanged()
+		// Run persistence after closing the body, so filesystem latency does
+		// not hold an otherwise reusable connection open.
+		defer t.onCookiesChanged()
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	defer response.Body.Close()
+	data, err := readResponseBody(response)
 	if err != nil {
 		return nil, err
-	}
-	if len(data) > maxResponseBytes {
-		return nil, domain.NewError(domain.CodeProtocolChanged, "服务端响应超过 32 MiB 上限")
 	}
 	return &Response{StatusCode: response.StatusCode, Header: response.Header.Clone(), Body: data}, nil
 }
@@ -396,6 +446,26 @@ func toTransportError(kind, reason string, cause error) error {
 		Code: domain.CodeNetworkUnavailable, Message: "网络请求失败：" + reason,
 		Retryable: kind == "connection", Cause: cause,
 	}
+}
+
+func effectTransportError(effect Effect, kind, reason string, cause error) error {
+	err := toTransportError(kind, reason, cause)
+	if effect != EffectRead && effect != EffectDownload && effect != EffectAuth {
+		if app, ok := domain.AsAppError(err); ok {
+			app.Retryable = false
+		}
+	}
+	return err
+}
+
+func requestContextError(cause error) error {
+	message := "请求总时限已到或已取消"
+	if errors.Is(cause, context.Canceled) {
+		message = "请求已取消"
+	}
+	// Keep the stable CLI error contract while preserving errors.Is through
+	// AppError.Unwrap. An exhausted caller budget must not invite a retry.
+	return domain.WrapError(domain.CodeRequestTimeout, message, cause)
 }
 
 func retryDelay(kind string, attempt int, random float64) time.Duration {

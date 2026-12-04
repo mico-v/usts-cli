@@ -86,5 +86,24 @@
 | 4 | 网络、限流或远端服务错误 |
 | 5 | 远端协议/响应结构变化 |
 | 6 | 本地文件系统错误 |
+| 7 | 选课不可用、明确拒绝或提交结果未知 |
 
 新增字段属于向后兼容变更；删除/改名字段或改变类型必须提升 `schemaVersion`。
+
+## Go 选课扩展（2026-12-04，ADR-0009）
+
+`selection` 查询当前阶段与板块，阶段关闭是成功结果 `open=false`，不猜板块；`--block-id ID --page N` 查询显式课程页（N=1..100，每页 10 门课程），JSON 包含 items/page/hasMore，不能把一页描述成全部课程。
+
+`enroll -y YEAR -t TERM --block-id ID --course-id ID --class-id ID` 必须给完整目标，默认只读预检（ready/full）。`--confirm` 与 `--check` 互斥，只有 confirm 授权一次写入；`--wait` 仅用于 confirm（0..30m），`--interval` 至少 3s。check 未提交且未选中返回 not-selected，不创建未知记录。
+
+确认状态：submitting（发送前已落盘）→ confirmed / rejected / unknown。已选列表已存在则直接 confirmed，不提交。历史 submitting/unknown/confirmed 不自动重发；服务器成功码但未查到已选也算 unknown。日志读写失败退出 6，停止发送；未知结果退出 7，不输出假成功。JSON 错误仍遵循原信封，不在 stdout 混入状态或请求体。
+
+| 新错误码 | 退出码 | 自动重试 |
+|---|---:|---|
+| SELECTION_UNAVAILABLE | 7 | 否，核对轮次、权限或冷却 |
+| ENROLLMENT_REJECTED | 7 | 否，同目标明确拒绝后至少冷却 30 秒 |
+| ENROLLMENT_UNKNOWN | 7 | 否，使用同目标 --check 或网页核对 |
+
+额外配置：USTS_HTTP_CONCURRENCY=1..32（默认4），USTS_REQUEST_INTERVAL_MS=0..60000（默认0）。selection/enroll 对实际每次请求强制最小3秒间隔，不受较小配置覆盖。根帮助与 `help enrollment` 明确写入边界，查询菜单不加入提交入口。
+
+尚未做真实选课写入验收：当前账号不在选课期。普通单教学班以外的权重、教材、组合班、冲突确认均返回不可用，不绕过网页提示。

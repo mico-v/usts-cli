@@ -4,7 +4,7 @@
  *
  * 为什么单独做一份、而不并进 `tools/lint.mjs`：lint 只看代码目录，而真正出过事的是
  * `tests/` 里的真实学号与 `docs/plans/` 里的真实学号+姓名——后者甚至不在 `src` 下。
- * 这个脚本扫 `git ls-files` 的全集，因此新加的文档、夹具、脚本都会被覆盖。
+ * 这个脚本扫已跟踪文件和未忽略的新文件，因此待入库文档、夹具、脚本也会被覆盖。
  *
  * 用法：
  *   node tools/scan-pii.mjs            # 扫工作区（CI 用；失败即退出码 1）
@@ -27,9 +27,9 @@ const PATTERNS = [
   [/\bJSESSIONID\s*[=:]\s*(?!\[REDACTED\])[A-Z0-9]{16,}/, '真实 JSESSIONID'],
 ];
 
-/** 只扫入库文件：未跟踪的临时脚本不构成泄漏。 */
+/** 扫已跟踪及待入库文件；忽略 captures/、bin/ 等私有或生成目录。 */
 function trackedFiles() {
-  const output = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' });
+  const output = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { cwd: ROOT, encoding: 'utf8' });
   return output.split('\0').filter(Boolean);
 }
 
@@ -68,4 +68,4 @@ if (findings.length) {
   console.error('\n改用假值（如学号 20230001、班级 计算机2301），或把文件加进 .gitignore。');
   process.exit(1);
 }
-console.log(`个人信息扫描通过（${files.length} 个入库文件）`);
+console.log(`个人信息扫描通过（${files.length} 个已跟踪/待入库文件）`);

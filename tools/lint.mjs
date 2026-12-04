@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const ROOT = process.cwd();
-const SOURCE_ROOTS = ['src', 'tests', 'tools'];
+const SOURCE_ROOTS = ['src', 'tests', 'tools', 'cmd/npm'];
 const errors = [];
 
 /** 路径统一用 `/`，否则 Windows 上的前缀比较恒为假（等于规则静默失效）。 */
@@ -32,7 +32,7 @@ function walk(directory) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const target = path.join(directory, entry.name);
     if (entry.isDirectory()) files.push(...walk(target));
-    else if (/\.(?:ts|js|mjs)$/.test(entry.name)) files.push(target);
+    else if (/\.(?:ts|js|mjs|cjs)$/.test(entry.name)) files.push(target);
   }
   return files;
 }

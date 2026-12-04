@@ -1,4 +1,4 @@
-.PHONY: build test race vet vuln fmt check clean
+.PHONY: build test race vet vuln fmt check bench clean
 
 BIN := bin/usts
 
@@ -7,6 +7,9 @@ build:
 
 test:
 	go test ./...
+
+bench:
+	go test ./internal/infrastructure/httpclient -run '^$$' -bench BenchmarkTransport -benchmem -benchtime=2s -count=3
 
 race:
 	go test -race ./...

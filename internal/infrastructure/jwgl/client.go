@@ -15,6 +15,7 @@ import (
 )
 
 type ClientOptions struct {
+	Network          httpclient.NetworkOptions
 	Launch           map[string]string
 	SessionStore     sessionstore.Store
 	Credentials      func() *config.Credentials
@@ -35,6 +36,7 @@ type Client struct {
 	loginAt     time.Time
 	logoutEpoch uint64
 	loggedOut   bool
+	offers      map[string]preparedEnrollment
 }
 
 func NewClient(baseURL string, options ClientOptions) (*Client, error) {
@@ -43,6 +45,7 @@ func NewClient(baseURL string, options ClientOptions) (*Client, error) {
 		credentials: options.Credentials,
 	}
 	transport, err := httpclient.NewTransport(baseURL, httpclient.TransportOptions{
+		Network:          options.Network,
 		Launch:           options.Launch,
 		OnRetry:          options.OnRetry,
 		OnCookiesChanged: client.persistRotatedCookies,
@@ -58,6 +61,12 @@ func NewClient(baseURL string, options ClientOptions) (*Client, error) {
 		TrustWindow: options.TrustWindow, RecoveryCooldown: options.RecoveryCooldown,
 	})
 	return client, nil
+}
+
+// Close releases idle network connections. The client should be reused across
+// a complete command or interactive session, not recreated per query.
+func (c *Client) Close() {
+	c.transport.CloseIdleConnections()
 }
 
 func (c *Client) RestoreSession() bool {
@@ -133,10 +142,21 @@ func (c *Client) LocalSession() domain.LocalSessionInfo {
 }
 
 func (c *Client) SetCookies(raw string) {
+	// An injected cookie can belong to a different account. Never inherit the
+	// previous username, trust window, offers or remember-me cookie. Identity
+	// must be established again by the profile probe before enrollment is allowed.
+	c.sessionIOMu.Lock()
 	c.mu.Lock()
+	c.logoutEpoch++
+	c.username = ""
+	c.loginAt = time.Time{}
+	c.offers = nil
 	c.loggedOut = false
 	c.mu.Unlock()
+	c.transport.ClearCookies()
 	c.transport.ImportCookies(raw)
+	c.sessionIOMu.Unlock()
+	c.sessions.Reset()
 }
 
 func (c *Client) ClearCookies() {
@@ -244,6 +264,7 @@ func (c *Client) Logout() (bool, error) {
 	c.username = ""
 	c.loginAt = time.Time{}
 	c.loggedOut = true
+	c.offers = nil
 	c.mu.Unlock()
 	removed, err := c.store.Remove()
 	c.sessionIOMu.Unlock()

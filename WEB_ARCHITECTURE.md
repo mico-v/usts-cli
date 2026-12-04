@@ -118,7 +118,7 @@
 - `usts gpa` 与 `usts academia` 已在有效会话下实测：GET `/xsxy/xsxyqk_cxXsxyqkIndex.html?gnmkdm=N105515&layout=default`；页面是 HTML + 前端 JavaScript 模板，**分类树嵌在 JS 模板里**（节点形如 `"名称&nbsp;" + $.i18n.get('yqxf')/* 要求学分 */ + ":N&nbsp;" ... + "<span id='showKc<ID>'>"`），解析出 29 个分类节点（根=年级+专业，下分 通识教育课程/专业教育课程/素质拓展课程 等）。
 - **学业分类明细（2026-08 实测）**：POST `/xsxy/xsxyqk_cxJxzxjhxfyqKcxx.html?gnmkdm=N105515`，body `{xfyqjd_id=<showKc的ID>}`，返回**课程数组**（非 items 包装）。字段：`KCH`/`KCMC`/`KCYWMC`(英文)/`XDZT`(修读状态)/`XF`/`KCLBMC`(类别)/`KCXZMC`(性质)/`CJ`(成绩)/`MAXCJ`(最佳)/`JD`(绩点)/`JYXDXNMC`+`JYXDXQMC`(建议学期)/`SFJHKC`(是否计划)/`XSXXXX`(学时组成)。实测 31 个叶子节点中 18 个有数据（如 思想政治类 8 门、大学英语 4 门）；**汇总节点（语言类/通识必修课/根节点）返回空**。`usts academia --category <名称>` 按名称子串匹配拉取。
 - `scores` 主接口 `cjcx_cxXsgrcj.html` **被拒/改版**（`PROTOCOL_CHANGED`）时自动回退 `cjcx_cxDgXscj.html`（2026-08 实测可用，返回相同 13 门课）。注意回退**只针对协议层失败**：空结果是正常情况（新学期就是没成绩），不再为它多发一次请求（2026-09 调整）。
-- **选课板块课列表（zfn `get_block_courses`）暂未实现**：非选课期 `GET /xsxk/zzxkyzb_cxZzxkYzbIndex.html?gnmkdm=N253512&layout=default` 只返回静态提示「当前不属于选课阶段」（无 `role=tab`/`kklxdm`/`xkkz_id` 隐藏域），zfn 的多步解析无法落地；需在选课期抓包确认板块 tab 结构后再实现。
+- **历史状态（后续 Go 进展见下）——选课板块课列表（zfn `get_block_courses`）当时暂未实现**：非选课期 `GET /xsxk/zzxkyzb_cxZzxkYzbIndex.html?gnmkdm=N253512&layout=default` 只返回静态提示「当前不属于选课阶段」（无 `role=tab`/`kklxdm`/`xkkz_id` 隐藏域），zfn 的多步解析无法落地；需在选课期抓包确认板块 tab 结构后再实现。
 - `scores` 已实跑取回真实数据（10 门课）；`exams`/`courses` 接口契约已确认（该生对应学期暂为空数据，返回空网格）；`profile` 已正确解析出姓名/学号/年级/班级/手机。
 - 课表 `schedule` 因本校课表为 JS 动态加载且其 `xskbcx.js` 被 WAF 拦截，暂未能稳定抓取；后续可尝试从模块 JS 中提取真正的课表数据 Action 或解析 JS 注入的课表变量。
 
@@ -253,3 +253,9 @@
 - `GET /xsxxxggl/xsxxwh_cxXxqm.html` 不存在（页面 JS 里已注释），报「cxXxqm 未定义」。
 - 班级课表有两个列表接口：网页用 `bjkbdy_cxBjkbdyTjkbList.html`，客户端用
   `bjkbdy_cxBjKb.html`；两者参数同源，`bh` 都必须是班级编号而非名称。
+
+## 2026-12-04：Go 主实现与选课增量
+
+本页先前的 TypeScript/只读及“板块未实现”说明是历史记录，不代表当前 Go 分支。新增 `selection` 分页查询及 `enroll` 预检/显式单次提交/只读核对；详见 [Go 选课实现](docs/go-enrollment.md)。真实只读复验：阶段关闭 iskxk=0，2026/3 已选列表14条，Display/Choosed 返回200。提交契约按学校公开 zzxkYzb.js、zzxkYzbChoosedZy.js 实现并用模拟测试验证，**没有执行真实选课或退课**。
+
+npm 入口切到内置 Go 二进制，分支预发布版本未发布。当天再次验证两个官方 PDF：课表未返回有效 PDF，成绩总表 HTTP404，未生成或伪造文件。该状态不能描述为完整真实端到端验收通过。

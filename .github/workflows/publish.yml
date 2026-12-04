@@ -34,6 +34,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -63,5 +67,18 @@ jobs:
 
       - run: npm ci
 
-      # prepublishOnly 里已包含 typecheck/lint/test；provenance 由 OIDC 自动附加
-      - run: npm publish
+      - run: make check
+      - run: go test -race -shuffle=on -count=1 ./...
+      - run: make vuln
+      - run: npm run test:install
+
+      # prepublishOnly 检查基线和启动器；prepack 重建并核对六平台制品。
+      - name: Publish Go-native package
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [[ "$version" == *-* ]]; then
+            npm publish --tag next
+          else
+            npm publish
+          fi

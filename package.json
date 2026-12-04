@@ -1,32 +1,42 @@
 {
   "name": "usts-jwgl",
-  "version": "1.0.1",
+  "version": "2.0.0-dev.0",
   "description": "正方教务系统 CLI 工具",
-  "main": "dist/index.js",
   "bin": {
-    "usts": "dist/index.js"
+    "usts": "cmd/npm/usts.cjs"
   },
   "scripts": {
-    "build": "tsc && node tools/prune-dist.mjs && node tools/chmod-bin.mjs",
+    "build": "node tools/build-go.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "node tools/lint.mjs && node tools/scan-pii.mjs",
-    "test": "npm run build && node --test --test-concurrency=1 tests/*.test.js",
-    "check": "npm run typecheck && npm run lint && npm test",
-    "start": "node dist/index.js",
-    "dev": "ts-node src/index.ts",
+    "test": "npm run build:legacy && node --test --test-concurrency=1 tests/*.test.js",
+    "check": "npm run typecheck && npm run lint && npm test && npm run test:native",
+    "start": "node cmd/npm/usts.cjs",
+    "dev": "go run ./cmd/usts",
     "capture": "node tools/capture-browser.mjs",
     "prepare": "node tools/prepare.mjs",
-    "prepack": "npm run build",
+    "prepack": "npm run build:all && node tools/verify-native-package.mjs",
     "prepublishOnly": "npm run check",
-    "scan:pii": "node tools/scan-pii.mjs"
+    "scan:pii": "node tools/scan-pii.mjs",
+    "build:legacy": "tsc && node tools/prune-dist.mjs && node tools/chmod-bin.mjs",
+    "build:all": "node tools/build-go.mjs --all",
+    "test:native": "npm run build && node --test --test-concurrency=1 tests/native-package.test.cjs",
+    "test:install": "npm run build:all && node tools/verify-native-package.mjs && node tools/test-native-install.mjs"
   },
   "engines": {
     "node": ">=22.12"
   },
   "files": [
-    "dist",
-    "!dist/**/*.js.map",
-    "README.md"
+    "cmd/npm/usts.cjs",
+    "bin/native/manifest.json",
+    "bin/native/linux-x64/usts",
+    "bin/native/linux-arm64/usts",
+    "bin/native/darwin-x64/usts",
+    "bin/native/darwin-arm64/usts",
+    "bin/native/win32-x64/usts.exe",
+    "bin/native/win32-arm64/usts.exe",
+    "README.md",
+    "LICENSE"
   ],
   "keywords": [
     "zhifang",
@@ -53,11 +63,6 @@
     "access": "public"
   },
   "type": "commonjs",
-  "dependencies": {
-    "axios": "^1.18.1",
-    "commander": "^15.0.0",
-    "inquirer": "^8.2.7"
-  },
   "devDependencies": {
     "@types/inquirer": "^8.2.13",
     "@types/node": "^26.1.2",
@@ -65,6 +70,9 @@
     "puppeteer-extra": "^3.3.6",
     "puppeteer-extra-plugin-stealth": "^2.11.2",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "axios": "^1.18.1",
+    "commander": "^15.0.0",
+    "inquirer": "^8.2.7"
   }
 }

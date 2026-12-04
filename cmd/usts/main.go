@@ -15,7 +15,7 @@ import (
 	"github.com/mico-v/usts-cli/internal/infrastructure/sessionstore"
 )
 
-var version = "2.0.0-dev"
+var version = "2.0.0-dev.0"
 
 func main() {
 	os.Exit(run())
@@ -56,7 +56,17 @@ func run() int {
 	app.InTTY = cli.IsTerminal(os.Stdin)
 	app.OutTTY = cli.IsTerminal(os.Stdout)
 	app.ErrTTY = cli.IsTerminal(os.Stderr)
+	concurrency, interval, err := runtimeConfig.NetworkSettings()
+	if err != nil {
+		app.ReportError(err, jsonRequested, commandName(rawArgs))
+		return domain.ExitCode(err)
+	}
+	// All selection reads/writes/retries share one conservative start budget.
+	if len(rawArgs) > 0 && (rawArgs[0] == "selection" || rawArgs[0] == "enroll") && interval < 3*time.Second {
+		interval = 3 * time.Second
+	}
 	app.Client, err = jwgl.NewClient(runtimeConfig.BaseURL, jwgl.ClientOptions{
+		Network:      httpclient.NetworkOptions{MaxConcurrentRequests: concurrency, MinRequestInterval: interval},
 		Launch:       runtimeConfig.Launch,
 		SessionStore: sessionstore.New(config.SessionFilePath(runtimeConfig.Values)),
 		Credentials:  runtimeConfig.Credentials,
@@ -68,9 +78,11 @@ func run() int {
 		},
 	})
 	if err != nil {
-		app.ReportError(err, false, "usts")
+		app.ReportError(err, jsonRequested, commandName(rawArgs))
 		return domain.ExitCode(err)
 	}
+
+	defer app.Client.Close()
 
 	args := rawArgs
 	if len(args) == 0 {
@@ -115,7 +127,11 @@ func run() int {
 		return domain.ExitCode(err)
 	}
 	jsonMode := !spec.HideJSON && hasJSON(args[1:])
-	commandCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	budget := 2 * time.Minute
+	if spec.Name == "enroll" {
+		budget = 32 * time.Minute // use case imposes its own <=30m polling limit
+	}
+	commandCtx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	if err := spec.Execute(commandCtx, app, args[1:]); err != nil {
 		app.ReportError(err, jsonMode, spec.Name)

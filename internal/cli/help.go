@@ -18,6 +18,25 @@ type helpTopic struct {
 
 var helpTopics = []helpTopic{
 	{
+		Name: "enrollment", Aliases: []string{"选课"}, Summary: "选课预检、单次提交与结果核对",
+		Text: `选课
+
+  usts selection --json                 当前阶段和账号可用板块（只读）
+  usts selection --block-id ID --page 1 --json
+  usts enroll -y 2026 -t 3 --block-id ID --course-id ID --class-id ID
+
+  enroll 默认只做预检，只有增加 --confirm 才提交一次真实选课。
+  --wait 30s --interval 3s 仅等待余量，绝不循环提交；每次请求至少间隔 3 秒。
+  --check 使用同一目标参数核对已选课程，不提交。
+  需要权重/志愿、组合教学班、教材、冲突确认等流程时停止，改在网页操作。
+
+  submitting / unknown / confirmed 的持久日志会阻止重发，不能删除日志当作重试手段。
+  日志目录为状态目录下 enrollment/，不保存 Cookie、密码、提交凭证或完整表单。
+  服务端成功码仍需核对已选课程，无法确认返回 ENROLLMENT_UNKNOWN（退出码 7）。
+  当前真实账号不在选课期；协议已按公开页面脚本实现，本地测试不等于真实写入验收。`,
+	},
+
+	{
 		Name: "config", Aliases: []string{"配置"}, Summary: "配置文件位置、可用键与网络信任边界",
 		Text: `配置
 
@@ -34,7 +53,12 @@ var helpTopics = []helpTopic{
     USTS_USERNAME   学号
     USTS_PASSWORD   密码
     USTS_COOKIES    直接注入浏览器复制的 Cookie
-    USTS_STATE_DIR  覆盖会话状态目录
+    USTS_STATE_DIR  覆盖会话及选课日志目录
+    USTS_HTTP_CONCURRENCY      网络并发上限，1..32，默认 4
+    USTS_REQUEST_INTERVAL_MS   请求启动间隔，0..60000，默认 0
+
+  selection / enroll 的所有请求（含重试）至少间隔 3 秒，不能调低。
+  增加并发不保证学校服务更快，不应用于绕过限流。
 
   真实环境变量优先于文件内容。出于凭证安全，默认只允许 HTTPS 的
   jwgl.usts.edu.cn。开发环境如需自定义主机，必须显式设置
@@ -69,7 +93,8 @@ var helpTopics = []helpTopic{
     -y, --xnm <学年>   学年，如 2025
     -t, --xqm <学期>   3=第一学期, 12=第二学期, 16=第三学期
 
-  缺省时按当前日期推算。只给 -y 而不给 -t 时，学期留空表示该学年全部学期。`,
+  缺省时按当前日期推算。只给 -y 而不给 -t 时，学期留空表示该学年全部学期。
+  enroll 是例外：必须显式提供 -y 和 -t，不推测提交目标学期。`,
 	},
 	{
 		Name: "json", Aliases: []string{"输出", "退出码"}, Summary: "--json 输出信封与退出码",
@@ -85,7 +110,8 @@ var helpTopics = []helpTopic{
     3 登录、会话、凭证、验证码或权限问题
     4 网络、限流或远端服务错误
     5 远端协议/响应结构变化
-    6 本地文件系统错误`,
+    6 本地文件系统错误
+    7 选课不可用 / 明确拒绝 / 提交结果未知（不可自动重试）`,
 	},
 	{
 		Name: "download", Aliases: []string{"下载", "pdf"}, Summary: "PDF 下载的文件名与覆盖策略",
@@ -103,7 +129,8 @@ var helpTopics = []helpTopic{
 
   未找到会话：运行 usts login。
   会话已失效：检查 .env 中的账号密码，或重新运行 usts login。
-  请求超时：普通请求 15 秒、下载 45 秒；程序会换连接重试并打印提示。
+  请求超时：普通请求每次 15 秒、下载每次 45 秒；只读请求按策略有限重试。
+  选课提交不重试；结果未知时使用 enroll --check，不能换参数强制重发。
   连接被重置：通常是 WAF 限流，请等待 30~60 秒。
   需要验证码：改用 USTS_COOKIES 注入浏览器 Cookie。
   查询为空：用 -y / -t 显式指定学期后重试。`,
@@ -111,7 +138,7 @@ var helpTopics = []helpTopic{
 }
 
 func WriteRootHelp(writer io.Writer, version string) {
-	fmt.Fprintf(writer, `苏州科技大学教务系统（正方 V9）命令行工具（只读查询）
+	fmt.Fprintf(writer, `苏州科技大学教务系统（正方 V9）命令行工具（查询 + 显式授权选课）
 
 版本: %s
 

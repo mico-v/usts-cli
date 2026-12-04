@@ -450,7 +450,9 @@ GET  <返回的文件路径>
 | 附件下载/预览 | GET/POST | `/xtgl/file_cxDownFile.html`、`/xtgl/wjyl_cxWjyl.html` | `fjsclj,fjm` |
 | 进度查询 | GET | `/xtgl/progress_cxProgressStatus.html?key=<任务>` | 见各导出任务 |
 
-## 6. 写接口（只登记，不实现）
+## 6. 写接口（历史清单；新增例外见 ADR-0009）
+
+> 2026-12-04 Go 增量：仅普通单教学班选课在 `enroll --confirm` 明确授权后实现，且未做真实写入验收；其余写接口仍只登记不实现。详见 [Go 选课说明](../go-enrollment.md)。
 
 以下路径来自页面 JS，均会修改服务端状态或有金钱/不可逆副作用。**本项目不调用、不重试、不重放**。
 

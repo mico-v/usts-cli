@@ -2,14 +2,14 @@
 
 ## 目标
 
-Go 版与现有 TypeScript 版在 `rewrite/go` 分支并行开发，先保持用户可见契约稳定，再逐步替换发布链路。
+Go 为 main 主实现，npm 薄启动器执行内置 Go 二进制；TypeScript 保留为测试基线，不进入发布包。npm 发布由 GitHub Actions 执行，预发布进入 next；发布结果以工作流和 npm 注册表为准，见 [发布流程](releasing.md) 与 ADR-0009。
 
 核心约束：
 
-- 只读查询。支付、退课、报名等远端写操作不进入 CLI。
+- 默认只读，唯一新增教务变更是显式 `enroll --confirm` 的单次选课；支付、退课、报名仍不进入 CLI。见 [ADR-0009](adr/0009-go-primary-and-enrollment.md)。
 - 会话有效性只由正面证据判定，网络异常不得升级为“会话失效”。
 - 远端字段只出现在 `internal/infrastructure/jwgl`，CLI 和用例不接触正方拼音字段。
-- 错误使用稳定 `ErrorCode`，中文文案只属于展示层。
+- 错误使用稳定 `ErrorCode`；基础设施不做终端输出或记录敏感请求体。
 - 命令注册表是命令名、帮助、菜单与执行体的唯一描述源。
 - 配置不读取当前工作目录；放宽主机/HTTP 信任边界的开关只认真实环境变量。
 
@@ -28,7 +28,7 @@ internal/domain
 internal/application
   session.go               会话状态机、单飞恢复、失败冷却
   ports.go                 用例依赖的窄网关接口
-  usecases_*.go            成绩、课表、空闲教室、计划、文档等业务规则
+  usecases_*.go            查询业务规则与单次选课状态机/端口
 
 internal/infrastructure/httpclient
   cookie_jar.go            域/路径/Secure/过期规则
@@ -46,9 +46,13 @@ internal/infrastructure/jwgl
   profile_sections.go      个人信息富查询与子页签
   selected_details.go      已选课程辅助只读接口
   lookup.go                公共字典/级联端点
+  selection/enrollment*    选课阶段/板块、预检、单次凭证、账号绑定与不重放提交
 
 internal/infrastructure/sessionstore
   file.go                  origin 绑定、0600、原子写
+
+internal/infrastructure/enrollmentstore
+  file/lock_*.go           账号跨进程锁、目标日志、原子写/fsync、未知状态防重放
 
 internal/infrastructure/documentstore
   file.go                  PDF 原子落盘
@@ -72,7 +76,7 @@ internal/cli
 cmd -> cli -> application -> domain
           \-> infrastructure/jwgl -> application/domain
           \-> infrastructure/httpclient -> domain/config
-          \-> infrastructure/{sessionstore,documentstore}
+          \-> infrastructure/{sessionstore,documentstore,enrollmentstore}
 ```
 
 禁止方向：
@@ -116,6 +120,7 @@ CLI
 | 4 | `RATE_LIMITED` / `NETWORK_UNAVAILABLE` / `REQUEST_TIMEOUT` / `REMOTE_SERVER_ERROR` |
 | 5 | `PROTOCOL_CHANGED` |
 | 6 | `FILE_SYSTEM_ERROR` |
+| 7 | `SELECTION_UNAVAILABLE` / `ENROLLMENT_REJECTED` / `ENROLLMENT_UNKNOWN` |
 
 `--json` 错误始终写入 stderr：
 
@@ -140,11 +145,10 @@ CLI
 5. 在 `internal/cli/render.go` 增加展示，在 `specs.go` 注册命令。
 6. 增加纯解析/用例测试；涉及协议时补 `httptest` 契约测试。
 
-## 迁移策略
+## 迁移与发布状态
 
-第一阶段保留 TypeScript 实现，Go 版通过 `go build ./cmd/usts` 独立验证。行为一致后再切换发布入口：
+保留全部 19 个历史 TS 命令和长参数的源级契约检查，Go 当前注册 24 个命令；现有 JSON 信封和退出码 0..6 不变，选课新增退出码 7。
 
-1. 对比 Go/TS 的 CLI 帮助、JSON 信封、退出码。
-2. 用脱敏夹具覆盖所有已实现页面解析器。
-3. 用真实只读账号做小规模接口回归，避免高频请求触发 WAF。
-4. 将安装包和命令名切到 Go 二进制，TypeScript 版保留一个发布周期作为回退。
+npm `bin` 已切换到 `cmd/npm/usts.cjs`；构建脚本交叉编译六平台，发布白名单只含二进制、清单、启动器和公开文档。prepack 重建全部制品，CI 执行无 Go/无 hooks/无生产依赖的离线安装冒烟，启动前验证版本和 SHA256。TypeScript 的 `build:legacy` 仅用于历史测试及浏览器诊断。
+
+完整状态机、实际只读验证和剩余真实选课/PDF 验收限制见 [选课实现说明](go-enrollment.md)、[网络准备审查](go-network-readiness.md) 和 [验证记录](validation.md)。
